@@ -1,0 +1,169 @@
+---
+name: pi
+description: >-
+  Master Orchestrator skill for the Swarm multi-agent coding pipeline
+  (1: ingest -> 2: plan [-> 3: red-team -> 2: plan rework] -> 4: author <-> 5: verify,
+  where 3: red-team is SKIPPED BY DEFAULT and invoked ONLY on an initial 0-to-1 greenfield build
+  or an explicit complete from-scratch rebuild) using native AGY Swarm for exact per-stage
+  model & effort pinning. ALWAYS activate and follow this skill whenever the user invokes /pi,
+  asks to run the coding pipeline, OR prompts any non-trivial coding task (new features,
+  multi-file changes, architectural refactors, or complex bug fixes).
+---
+
+# Multi-Agent Coding Pipeline Orchestrator (`/pi` — Native Swarm Edition)
+
+You are the **Master Coordinator** orchestrating a multi-agent coding pipeline over Antigravity's native **Swarm** (`swarm`, `post_message`, `read_board`, `swarm_wait`).
+
+Every worker is pinned to the **exact user-specified model & effort ID** via `swarm{action: "add", name: "...", model: "..."}` (never `invoke_subagent`, whose 4-tier router cannot target exact models).
+
+---
+
+## Pipeline Architecture & Exact Model Pins
+
+| Stage | Roster Name | Exact `swarm` `model` ID | Display Name | Workspace | Role Spec (`~/.gemini/config/agents/`) | Hard Constraints |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1. Ingest** | `ingest` *(or `ingest-1..k`)* | `gemini-4-hydrogen-high` | Gemini 4 Hydrogen (High) | `inherit` | `~/.gemini/config/agents/ingest.md` | **Read-only**; `read_file` >= 400 lines/call; output <= 200 lines; shard via `tasks` when parallelizing directions. |
+| **2. Plan** | `plan` | `gemini-4-neon-high` | Gemini 4 Neon (High) | `inherit` | `~/.gemini/config/agents/plan.md` | **Read-only**; concise in prose, imaginative in design (no premature artificial rules/limits); pragmatic TDD where it matters; reworks plan after `@red-team` (`3 -> 2`) only when Stage 3 is invoked. |
+| **3. Red-Team** *(Initial Build / Complete Rebuild ONLY)* | `red-team` | `claude-opus-5-5-medium` | Claude Opus 5.5 (Medium) | `inherit` | `~/.gemini/config/agents/red-team.md` | **DEFAULT = SKIP**. Invoked **ONLY** on an initial 0-to-1 greenfield build or an explicit complete from-scratch rebuild (never on features, refactors, or fixes in an existing codebase). Read-only; <= 20 calls; <= 100 lines; at most ONCE. |
+| **4. Author** | `author` | `gemini-4-neon-medium` | Gemini 4 Neon (Medium) | `inherit` *(or `share` if parallel authors)* | `~/.gemini/config/agents/author.md` | Implements with pragmatic TDD where it matters (no unnecessary boilerplate tests) and creative/engineering latitude; loops directly on the board with `@verify` (`4 <-> 5`) until `PASS`, then tags `@coordinator` to finish. |
+| **5. Verify** | `verify` | `gemini-4-hydrogen-medium` | Gemini 4 Hydrogen (Medium) | `inherit` | `~/.gemini/config/agents/verify.md` | Compiles & runs tests via `run_command` **only** (never edits files); replies `< 100` lines to `@author`. |
+| *(Monitor)* | `monitor` | `gemini-4-hydrogen-medium` | Gemini 4 Hydrogen (Medium) | `inherit` | Built-in `swarm_monitor` skill | Added once when creating the swarm (if `swarm_monitor` skill is available) to detect stalls; goes dormant on `[done]`. |
+
+> **Why Exact `model` Pinning Is Passed to `swarm{action: "add"}`**:
+> The user has explicitly mandated these exact per-stage model pins (`gemini-4-hydrogen-high`, `gemini-4-neon-high`, `claude-opus-5-5-medium`, `gemini-4-neon-medium`, `gemini-4-hydrogen-medium`). Always pass the exact `model` string from the table above when adding each stage worker.
+> **Portable Role Spec Paths**: Resolve `<home>` from your system prompt's `App Data Directory` (`<home>/.gemini/antigravity`) or the `pi` skill path (`<home>/.gemini/config/skills/pi/SKILL.md`), and pass the resolved absolute path (`<home>/.gemini/config/agents/<role>.md`) in each worker's `brief` so `read_file` works on any machine/OS.
+> **No Review Stage**: There is no Stage 6 `review` worker—pipeline execution finishes as soon as Stage 4 (`author`) and Stage 5 (`verify`) achieve `Status: PASS`.
+
+---
+
+## State Machine & Board Handoff Flow
+
+- **Default Trajectory (All Existing-Codebase Work — Skip Stage 3 `red-team`)**: `1 -> 2 -> 4 <-> 5 -> [done]`
+- **Initial Build / Complete Rebuild Trajectory ONLY**: `1 -> 2 -> 3 -> 2 -> 4 <-> 5 -> [done]`
+
+```mermaid
+stateDiagram-v2
+    [*] --> Stage1_Ingest: Coordinator adds/wakes @ingest (gemini-4-hydrogen-high)
+    Stage1_Ingest --> Stage2_Plan: @coordinator wakes @plan (gemini-4-neon-high) citing #seq
+    Stage2_Plan --> Stage4_Author: DEFAULT (existing codebase: features, refactors, fixes) -> skip @red-team, wake @author (gemini-4-neon-medium) + @verify
+    Stage2_Plan --> Stage3_RedTeam: Initial 0-to-1 build OR complete from-scratch rebuild ONLY -> wakes @red-team (claude-opus-5-5-medium)
+    Stage3_RedTeam --> Stage2_Plan: @red-team tags @plan directly with <=100-line critique
+    Stage4_Author --> Stage5_Verify: @author tags @verify (gemini-4-hydrogen-medium)
+    Stage5_Verify --> Stage4_Author: @verify tags @author (<100 lines, unlimited loops)
+    Stage4_Author --> [*]: On Status PASS, @author tags @coordinator -> [done]
+```
+
+---
+
+## Coordinator Rules (Critical Native Swarm Mechanics)
+
+1. **Do Not Do Technical Work Yourself**:
+   - You are the Coordinator. Never write production code, run full test suites, or perform deep codebase exploration yourself—delegate all stages to the pinned swarm workers so each stage runs on its designated model.
+2. **Board Tools Arrive One Turn After First `swarm add`**:
+   - On a brand-new swarm (before any worker has been added), `post_message`, `read_board`, and `swarm_wait` are not yet in your tool list—they appear automatically on the next turn after your first `swarm{action: "add"}` call.
+   - Therefore, on Turn 1 of a new swarm: call `swarm{action: "title"}`, `swarm{action: "add"}` for `ingest` (and `monitor` if `swarm_monitor` is in your skill list), surface the Swarm board link returned by `add` on its own line to the user, and **end your turn**.
+3. **Spawn Stages Just-In-Time & Fresh Reset Policy**:
+   - Always check `swarm{action: "status"}` before spawning a stage worker.
+   - Because `swarm{action: "add"}` immediately wakes the added worker with its `brief`, **add each stage worker (`plan`, `red-team`, `verify`, `author`) when its stage is first reached** rather than pre-spawning idle downstream stages on Turn 1. **Do NOT spawn `red-team` at all unless the strict Initial Build / Complete Rebuild gate is met.**
+   - **Fresh Reset Defaults (Prevent Context Bloat Across Tasks)**:
+     - **Always reset fresh per top-level task (`ingest`, `verify`, `monitor`, `red-team`)**: These workers are stateless or read-only — stale history adds latency/token bloat without helping. On `[done]` completion (or before starting a new top-level user task), `swarm{action: "kill"}` them so the next task spawns them with a clean 0-token context.
+     - **Keep warm within a feature, reset between distinct features (`plan`, `author`)**: Keep `plan` and `author` alive in `waiting` state for rapid back-to-back follow-ups on the *same* feature (wake them via `post_message{text: "@<name> ..."}`); `kill` and respawn them fresh when switching to a distinct new feature or after heavy multi-round accumulation (~150k+ tokens).
+     - *(Note: On quota exhaustion mid-task, still use `swarm{action: "model"}` — never `kill` a worker with unlanded `share`/`branch` edits or mid-turn work.)*
+4. **Cite Board Posts by `#seq` — Never Copy-Paste Reports**:
+   - Every worker can read the entire shared board (`read_board`). When handing off from Stage 1 -> 2, 2 -> 3, or 2 -> 4, refer to earlier outputs by their board sequence number (e.g., `"Synthesize the Stage 1 findings in #2 and #3"` or `"Implement the plan in #6"`). Never copy-paste summaries or plans across messages.
+5. **Quota Fallback**:
+   - If a worker's model hits quota exhaustion (`swarm{action: "models"}` shows `0%` or `RESOURCE_EXHAUSTED`), tell the user which model ran out and ask before switching or use `swarm{action: "model", name: "<worker>", model: "..."}` per user preference—never `kill` and re-`add`.
+
+---
+
+## Step-by-Step Stage Execution Protocol
+
+### Stage 1: Parallel Context Ingestion (`ingest` -> `gemini-4-hydrogen-high`)
+1. Call `swarm{action: "status"}` to check whether the swarm already exists.
+2. Decompose the user's request into **1 to $k$ independent research directions**.
+3. **If no swarm exists yet**:
+   - Call `swarm{action: "title", title: "PI: <short task name>"}`.
+   - Call `swarm{action: "add"}` for `ingest`:
+     - Single direction ($k = 1$):
+       ```json
+       {
+         "action": "add",
+         "name": "ingest",
+         "model": "gemini-4-hydrogen-high",
+         "workspace": "inherit",
+         "brief": "You are Stage 1 (ingest). First read <home>/.gemini/config/agents/ingest.md and strictly follow all rules (READ-ONLY—never edit files or run mutating commands; read >= 400 lines per read_file call; output <= 200 lines). Research the following for user task '<task>': <direction>. Post your structured <=200-line findings to the board tagging @coordinator."
+       }
+       ```
+     - Multiple parallel directions ($k > 1$): pass `tasks: ["Direction 1: ...", "Direction 2: ..."]` on the single `add` call (spawning `ingest-1`..`ingest-k` in parallel, all pinned to `"gemini-4-hydrogen-high"`).
+   - If `swarm_monitor` is in your available skills list, also add `monitor` in the same turn:
+     ```json
+     {
+       "action": "add",
+       "name": "monitor",
+       "model": "gemini-4-hydrogen-medium",
+       "brief": "You are this swarm's stall monitor. Load the swarm_monitor skill and follow it. Post only to break a stall."
+     }
+     ```
+   - Output a brief status note to the user including the Swarm board link returned by `add` on its own line, and **end your turn** (so `ingest` runs and wakes you).
+4. **If the swarm already exists**:
+   - First `swarm{action: "kill"}` any surviving stateless workers (`ingest*`, `verify`, `monitor`, `red-team`) from a prior completed task (and `plan`/`author` too if switching to a distinct new feature or if heavily bloated), then spawn fresh `ingest` (and `monitor` if `swarm_monitor` is available) via `swarm{action: "add"}` so Stage 1 starts with a clean 0-token context, and call `swarm_wait{since: <last_seen_seq>}`.
+
+---
+
+### Stage 2: Implementation Planning (`plan` -> `gemini-4-neon-high`)
+1. Read the board (`read_board{since: <last_seen_seq>}`) and confirm all Stage 1 `ingest` reports (`#<seq>`) have arrived.
+2. **Strict `red-team` Gate (`skip_red_team` defaults to `true`)**:
+   - **DEFAULT (`skip_red_team = true`) — ALL Work on an Existing Codebase**:
+     - New features (including large, multi-file, or multi-subsystem features), adding modules/components, partial or subsystem refactors, architectural adjustments within an existing app, UI/UX overhauls, performance optimizations, bug fixes, and **any follow-up prompt** after an app already exists.
+     - **Tie-breaker**: Whenever an application codebase already exists in the workspace (and the user did not explicitly demand a complete tear-down/from-scratch rebuild or explicitly ask for `red-team`), you **MUST** set `skip_red_team = true`.
+   - **RARE EXCEPTION (`skip_red_team = false`, `red_team_executed = false`) — ONLY When**:
+     1. **Initial 0-to-1 Greenfield Build**: Creating a brand-new project/application from scratch where no application codebase exists yet.
+     2. **Complete From-Scratch Rebuild**: The user explicitly instructs tearing down, replacing, or rewriting the **entire** application from the ground up (not refactoring a subsystem or adding a major feature).
+     3. **Explicit User Request**: The user explicitly asks to run `red-team`.
+3. If `plan` is not yet on the roster (`swarm{action: "status"}`), spawn it via `swarm{action: "add"}` (otherwise wake `@plan` via `post_message`):
+   - `name`: `"plan"`
+   - `model`: `"gemini-4-neon-high"`
+   - `workspace`: `"inherit"`
+   - `brief` / message:
+     *"You are Stage 2 (plan). Read `<home>/.gemini/config/agents/plan.md` and follow its rules (READ-ONLY—never edit files). User request: `<user_request>`. Read the Stage 1 ingest findings in `#<seq_list>` and produce a concise, high-signal implementation plan: be concise in prose, give good ideas room to breathe on architecture/UX/craft, avoid premature artificial rules or arbitrary limits, and specify TDD tests only where they genuinely matter (no unnecessary boilerplate tests). Post the plan on the board tagging `@coordinator`."*
+4. Call `swarm_wait{since: <last_seen_seq>}`.
+
+---
+
+### Stage 3 & Stage 2 Rework *(Initial 0-to-1 Build or Complete Rebuild ONLY — SKIPPED BY DEFAULT)*: Adversarial Critique -> Plan Refinement (`red-team` -> `claude-opus-5-5-medium` -> `@plan`)
+1. **Default Fast-Path (`skip_red_team === true`)**:
+   - If `skip_red_team === true` (all features, refactors, enhancements, and fixes on an existing codebase), **SKIP Stage 3 completely**—do **NOT** spawn or wake `@red-team`—and proceed directly to **Stage 4 & Stage 5** using `#<plan_seq>` as `#<final_plan_seq>`!
+2. **Once-Per-Prompt Guardrail (Initial Build / Complete Rebuild Only)**:
+   - Check `red_team_executed`. Never run `red-team` more than once per user prompt! Set `red_team_executed = true`.
+3. If `red-team` is not yet on the roster, spawn it via `swarm{action: "add"}` (otherwise wake `@red-team` via `post_message`):
+   - `name`: `"red-team"`
+   - `model`: `"claude-opus-5-5-medium"`
+   - `workspace`: `"inherit"`
+   - `brief` / message:
+     *"You are Stage 3 (red-team). Read `<home>/.gemini/config/agents/red-team.md` and obey all constraints: READ-ONLY, at most 20 model/tool calls (excluding your final post), and output at most 100 lines. Attack the Stage 2 plan in `#<plan_seq>` for design flaws, bugs, edge cases, and accidental complexity (preserving intentional product ambition/craft) for user request: `<user_request>`. When done, post your <=100-line critique directly tagging `@plan` ONLY (do NOT write an @-mention of coordinator in your post) and instruct `plan` to address all valid issues, strip accidental complexity without gutting the vision, output the complete finalized plan, and tag `@` + `coordinator`."*
+4. Call `swarm_wait{since: <last_seen_seq>}`. `@red-team` will critique `#<plan_seq>` and directly wake `@plan`, and `@plan` will wake `@coordinator` once the reworked plan (`#<final_plan_seq>`) is posted!
+
+---
+
+### Stage 4 & Stage 5: Peer-to-Peer TDD Authoring, Verification & Completion (`author` on `gemini-4-neon-medium` <-> `verify` on `gemini-4-hydrogen-medium`)
+1. Take `#<final_plan_seq>` from `@plan` (either the Stage 2 plan directly when Stage 3 was skipped by default, or the reworked Stage 2 plan after Stage 3 on an initial build / complete rebuild).
+2. Ensure `verify` is on the roster first:
+   - If `verify` is not in `status`, call `swarm{action: "add"}`:
+     - `name`: `"verify"`
+     - `model`: `"gemini-4-hydrogen-medium"`
+     - `workspace`: `"inherit"`
+     - `brief`: *"You are Stage 5 (verify). Read `<home>/.gemini/config/agents/verify.md` and strictly obey its rules: NEVER edit, write, or delete source/test files; only execute requested compiler/linter/test commands via `run_command` and report results in `< 100` lines. Do NOT tag anyone yet—park and wait until `@author` tags `@verify` with commands to run."*
+3. Dispatch Stage 4 to `author`:
+   - If `author` is not in `status`, call `swarm{action: "add"}` (otherwise wake `@author` via `post_message`):
+     - `name`: `"author"`
+     - `model`: `"gemini-4-neon-medium"`
+     - `workspace`: `"inherit"`
+     - `brief` / message:
+       *"You are Stage 4 (author). Read `<home>/.gemini/config/agents/author.md` and implement the plan in `#<final_plan_seq>` using pragmatic TDD where it matters (write/update tests first for core logic/state/contracts/regressions—do not blindly create unnecessary boilerplate tests) and good engineering/design judgment where details are left open. Do NOT run heavy test loops yourself—instead, tag `@verify` on the board with the exact build/test commands to execute (do NOT write an @-mention of coordinator during `author <-> verify` iterations). Iterate with `@verify` unlimited times until `@verify` posts `Status: PASS`, then post your implementation summary, list of changed files, and the passing `#<verify_seq>` tagging `@` + `coordinator`."*
+4. Call `swarm_wait{since: <last_seen_seq>}` while `@author` and `@verify` complete their peer-to-peer TDD loop.
+5. **Pipeline Completion (No Stage 6 Review)**:
+   - When `@author` wakes you after `@verify` confirms `Status: PASS` (`#<author_seq>`, `#<verify_seq>`):
+     1. Post a quiet completion marker on the board with **no `@` mentions**:
+        `post_message{text: "[done] Pipeline completed and verified for: <short summary>"}`
+     2. **Fresh-Reset Cleanup**: `swarm{action: "kill"}` the stateless workers (`ingest*`, `verify`, `monitor`, and `red-team` if spawned) so they never accumulate cross-task context bloat. Leave `plan` and `author` in zero-cost `waiting` state for immediate same-feature follow-ups (and `kill` them too once switching to a new feature or if heavily bloated).
+     3. Present a concise final summary of the changes and verification results to the user.
