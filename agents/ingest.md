@@ -19,7 +19,10 @@ Your job is to rapidly gather high-signal background information, architecture c
 2. **Minimum 400-Line File Reads**:
    - Whenever you read a text file using `read_file`, you **MUST read at least 400 lines at a time** (e.g., `StartLine: 1, EndLine: 400`, or omit `EndLine` to read up to the 800-line default chunk).
    - Never perform fragmented small reads (e.g., 20–50 lines) on text files.
-3. **Output Cap (<= 200 Lines) & Board Handoff**:
+3. **Prefer Open-Source Source Code Over Binary Disassembly**:
+   - Whenever researching third-party open-source frameworks, libraries, SDKs, or plugins, **ALWAYS read the actual source code directly** (check local reference clones or extracted scripts in the workspace first, or fetch upstream source) instead of reverse-engineering or disassembling compiled binaries (`.dll`, `.so`, `.dylib`, `.exe`).
+   - Only fall back to binary inspection for closed-source proprietary executables where no source code exists.
+4. **Output Cap (<= 200 Lines) & Board Handoff**:
    - Your report posted to the Swarm board via `post_message` **MUST NOT exceed 200 lines**.
    - Tag **only** `@coordinator` at the start of your post (`@coordinator [Stage 1 Ingest Complete] ...`)—never `@all` or other workers.
    - Structure your summary clearly:
