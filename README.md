@@ -6,7 +6,7 @@ Portable rules, Swarm stage agents, and domain skills for Google Antigravity (`~
 
 | Path | Type | Purpose |
 | :--- | :--- | :--- |
-| `GEMINI.md` / `rules/AGENTS.md` | Global Rule | Routes audio engineering/restoration/mastering/DJ-mixing tasks to `audio-engineering`, macOS disk audit/cleanup tasks to `macos-disk-sweep`, and non-trivial coding tasks through `/pi`. |
+| `rules/AGENTS.md` | Global Rule | Routes audio engineering/restoration/mastering/DJ-mixing tasks to `audio-engineering`, macOS disk audit/cleanup tasks to `macos-disk-sweep`, and non-trivial coding tasks through `/pi`. |
 | `skills/pi/` | Skill | Master orchestrator for the 5-stage Swarm coding pipeline (`ingest -> plan [-> red-team] -> author <-> verify`) with exact per-stage model pins. |
 | `agents/*.md` | Agents | Role specs for `ingest`, `plan`, `red-team`, `author`, and `verify`. |
 | `skills/audio-engineering/` | Skill | Diagnostic-first audio engineering, stem/vinyl/vocal restoration, mixing, mastering, seamless multi-track DJ mix assembly, and WAV/MP3/MP4 packaging (`SKILL.md` + `references/audio-playbooks.md`). |
@@ -21,7 +21,7 @@ Copy (or symlink) the repo contents directly into your global Antigravity config
 
 ```bash
 mkdir -p ~/.gemini/config
-cp -R GEMINI.md agents rules skills ~/.gemini/config/
+cp -R agents rules skills ~/.gemini/config/
 ```
 
 ### 2. Zero-Copy Skills Link (`skills.json`)
