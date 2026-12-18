@@ -22,15 +22,15 @@ Every worker is pinned to the **exact user-specified model & effort ID** via `sw
 
 | Stage | Roster Name | Exact `swarm` `model` ID | Display Name | Workspace | Role Spec (`~/.gemini/config/agents/`) | Hard Constraints |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1. Ingest** | `ingest` *(or `ingest-1..k`)* | `gemini-4-hydrogen-high` | Gemini 4 Hydrogen (High) | `inherit` | `~/.gemini/config/agents/ingest.md` | **Read-only**; `read_file` >= 400 lines/call; output <= 200 lines; shard via `tasks` when parallelizing directions. |
+| **1. Ingest** | `ingest` *(or `ingest-1..k`)* | `gemini-helium-high` | Gemini Helium (High) | `inherit` | `~/.gemini/config/agents/ingest.md` | **Read-only**; `read_file` >= 400 lines/call; output <= 200 lines; shard via `tasks` when parallelizing directions. |
 | **2. Plan** | `plan` | `gemini-4-neon-high` | Gemini 4 Neon (High) | `inherit` | `~/.gemini/config/agents/plan.md` | **Read-only**; concise in prose, imaginative in design (no premature artificial rules/limits); pragmatic TDD where it matters; reworks plan after `@red-team` (`3 -> 2`) only when Stage 3 is invoked. |
 | **3. Red-Team** *(Initial Build / Complete Rebuild ONLY)* | `red-team` | `claude-opus-5-5-medium` | Claude Opus 5.5 (Medium) | `inherit` | `~/.gemini/config/agents/red-team.md` | **DEFAULT = SKIP**. Invoked **ONLY** on an initial 0-to-1 greenfield build or an explicit complete from-scratch rebuild (never on features, refactors, or fixes in an existing codebase). Read-only; <= 20 calls; <= 100 lines; at most ONCE. |
 | **4. Author** | `author` | `gemini-4-neon-medium` | Gemini 4 Neon (Medium) | `inherit` *(or `share` if parallel authors)* | `~/.gemini/config/agents/author.md` | Implements with pragmatic TDD where it matters (no unnecessary boilerplate tests) and creative/engineering latitude; loops directly on the board with `@verify` (`4 <-> 5`) until `PASS`, then tags `@coordinator` to finish. |
-| **5. Verify** | `verify` | `gemini-4-hydrogen-medium` | Gemini 4 Hydrogen (Medium) | `inherit` | `~/.gemini/config/agents/verify.md` | Compiles & runs tests via `run_command` **only** (never edits files); replies `< 100` lines to `@author`. |
-| *(Monitor)* | `monitor` | `gemini-4-hydrogen-medium` | Gemini 4 Hydrogen (Medium) | `inherit` | Built-in `swarm_monitor` skill | Added once when creating the swarm (if `swarm_monitor` skill is available) to detect stalls; goes dormant on `[done]`. |
+| **5. Verify** | `verify` | `gemini-helium-medium` | Gemini Helium (Medium) | `inherit` | `~/.gemini/config/agents/verify.md` | Compiles & runs tests via `run_command` **only** (never edits files); replies `< 100` lines to `@author`. |
+| *(Monitor)* | `monitor` | `gemini-helium-low` | Gemini Helium (Low) | `inherit` | Built-in `swarm_monitor` skill | Added once when creating the swarm (if `swarm_monitor` skill is available) to detect stalls; goes dormant on `[done]`. |
 
 > **Why Exact `model` Pinning Is Passed to `swarm{action: "add"}`**:
-> The user has explicitly mandated these exact per-stage model pins (`gemini-4-hydrogen-high`, `gemini-4-neon-high`, `claude-opus-5-5-medium`, `gemini-4-neon-medium`, `gemini-4-hydrogen-medium`). Always pass the exact `model` string from the table above when adding each stage worker.
+> The user has explicitly mandated these exact per-stage model pins (`gemini-helium-high`, `gemini-4-neon-high`, `claude-opus-5-5-medium`, `gemini-4-neon-medium`, `gemini-helium-medium`). Always pass the exact `model` string from the table above when adding each stage worker.
 > **Portable Role Spec Paths**: Resolve `<home>` from your system prompt's `App Data Directory` (`<home>/.gemini/antigravity`) or the `pi` skill path (`<home>/.gemini/config/skills/pi/SKILL.md`), and pass the resolved absolute path (`<home>/.gemini/config/agents/<role>.md`) in each worker's `brief` so `read_file` works on any machine/OS.
 > **No Review Stage**: There is no Stage 6 `review` worker—pipeline execution finishes as soon as Stage 4 (`author`) and Stage 5 (`verify`) achieve `Status: PASS`.
 
@@ -43,12 +43,12 @@ Every worker is pinned to the **exact user-specified model & effort ID** via `sw
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Stage1_Ingest: Coordinator adds/wakes @ingest (gemini-4-hydrogen-high)
+    [*] --> Stage1_Ingest: Coordinator adds/wakes @ingest (gemini-helium-high)
     Stage1_Ingest --> Stage2_Plan: @coordinator wakes @plan (gemini-4-neon-high) citing #seq
     Stage2_Plan --> Stage4_Author: DEFAULT (existing codebase: features, refactors, fixes) -> skip @red-team, wake @author (gemini-4-neon-medium) + @verify
     Stage2_Plan --> Stage3_RedTeam: Initial 0-to-1 build OR complete from-scratch rebuild ONLY -> wakes @red-team (claude-opus-5-5-medium)
     Stage3_RedTeam --> Stage2_Plan: @red-team tags @plan directly with <=100-line critique
-    Stage4_Author --> Stage5_Verify: @author tags @verify (gemini-4-hydrogen-medium)
+    Stage4_Author --> Stage5_Verify: @author tags @verify (gemini-helium-medium)
     Stage5_Verify --> Stage4_Author: @verify tags @author (<100 lines, unlimited loops)
     Stage4_Author --> [*]: On Status PASS, @author tags @coordinator -> [done]
 ```
@@ -78,7 +78,7 @@ stateDiagram-v2
 
 ## Step-by-Step Stage Execution Protocol
 
-### Stage 1: Parallel Context Ingestion (`ingest` -> `gemini-4-hydrogen-high`)
+### Stage 1: Parallel Context Ingestion (`ingest` -> `gemini-helium-high`)
 1. Call `swarm{action: "status"}` to check whether the swarm already exists.
 2. Decompose the user's request into **1 to $k$ independent research directions**.
 3. **If no swarm exists yet**:
@@ -89,18 +89,18 @@ stateDiagram-v2
        {
          "action": "add",
          "name": "ingest",
-         "model": "gemini-4-hydrogen-high",
+         "model": "gemini-helium-high",
          "workspace": "inherit",
          "brief": "You are Stage 1 (ingest). First read <home>/.gemini/config/agents/ingest.md and strictly follow all rules (READ-ONLY—never edit files or run mutating commands; read >= 400 lines per read_file call; output <= 200 lines). Research the following for user task '<task>': <direction>. Post your structured <=200-line findings to the board tagging @coordinator."
        }
        ```
-     - Multiple parallel directions ($k > 1$): pass `tasks: ["Direction 1: ...", "Direction 2: ..."]` on the single `add` call (spawning `ingest-1`..`ingest-k` in parallel, all pinned to `"gemini-4-hydrogen-high"`).
+     - Multiple parallel directions ($k > 1$): pass `tasks: ["Direction 1: ...", "Direction 2: ..."]` on the single `add` call (spawning `ingest-1`..`ingest-k` in parallel, all pinned to `"gemini-helium-high"`).
    - If `swarm_monitor` is in your available skills list, also add `monitor` in the same turn:
      ```json
      {
        "action": "add",
        "name": "monitor",
-       "model": "gemini-4-hydrogen-medium",
+       "model": "gemini-helium-low",
        "brief": "You are this swarm's stall monitor. Load the swarm_monitor skill and follow it. Post only to break a stall."
      }
      ```
@@ -145,12 +145,12 @@ stateDiagram-v2
 
 ---
 
-### Stage 4 & Stage 5: Peer-to-Peer TDD Authoring, Verification & Completion (`author` on `gemini-4-neon-medium` <-> `verify` on `gemini-4-hydrogen-medium`)
+### Stage 4 & Stage 5: Peer-to-Peer TDD Authoring, Verification & Completion (`author` on `gemini-4-neon-medium` <-> `verify` on `gemini-helium-medium`)
 1. Take `#<final_plan_seq>` from `@plan` (either the Stage 2 plan directly when Stage 3 was skipped by default, or the reworked Stage 2 plan after Stage 3 on an initial build / complete rebuild).
 2. Ensure `verify` is on the roster first:
    - If `verify` is not in `status`, call `swarm{action: "add"}`:
      - `name`: `"verify"`
-     - `model`: `"gemini-4-hydrogen-medium"`
+     - `model`: `"gemini-helium-medium"`
      - `workspace`: `"inherit"`
      - `brief`: *"You are Stage 5 (verify). Read `<home>/.gemini/config/agents/verify.md` and strictly obey its rules: NEVER edit, write, or delete source/test files; only execute requested compiler/linter/test commands via `run_command` and report results in `< 100` lines. Do NOT tag anyone yet—park and wait until `@author` tags `@verify` with commands to run."*
 3. Dispatch Stage 4 to `author`:
