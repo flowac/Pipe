@@ -6,15 +6,16 @@ Portable rules, Swarm stage agents, and domain skills for Google Antigravity (`~
 
 | Path | Type | Purpose |
 | :--- | :--- | :--- |
-| `rules/AGENTS.md` | Global Rule | Routes audio engineering/restoration/mastering/DJ-mixing tasks to `audio-engineering`, macOS disk audit/cleanup tasks to `macos-disk-sweep`, and non-trivial coding tasks through `/pi`. |
+| `rules/AGENTS.md` | Global Rule | Routes audio engineering/restoration/mastering/DJ-mixing tasks to `audio-engineering`, macOS disk audit/cleanup tasks to `macos-disk-sweep`, Git identity/privacy scrubs to `git-identity-scrub`, and non-trivial coding tasks through `/pi`. |
 | `skills/pi/` | Skill | Master orchestrator for the 5-stage Swarm coding pipeline (`ingest -> plan [-> red-team] -> author <-> verify`) with exact per-stage model pins. |
 | `agents/*.md` | Agents | Role specs for `ingest`, `plan`, `red-team`, `author`, and `verify`. |
 | `skills/audio-engineering/` | Skill | Diagnostic-first audio engineering, stem/vinyl/vocal restoration, mixing, mastering, seamless multi-track DJ mix assembly, and WAV/MP3/MP4 packaging (`SKILL.md` + `references/audio-playbooks.md`). |
 | `skills/macos-disk-sweep/` | Skill | Strictly read-only, zero-PII macOS disk audit and guided cleanup for orphaned apps/games, Steam manifest diffs, Xcode simulators/caches, Android/Gradle caches, and temp/ML/agent scratch (`SKILL.md`, `scripts/sweep.py`, `references/deletion-safety.md`, `tests/test_sweep.py`). |
+| `skills/git-identity-scrub/` | Skill | Audits and sanitizes Git author/committer identity, local config overrides, and personal email/path/secret leaks across local repositories without squashing history. |
 
 ## Importing into Antigravity IDE
 
-All bundled skills (`pi`, `audio-engineering`, and `macos-disk-sweep`) work cleanly across full global install, zero-copy `skills.json` mounting, or per-workspace `.agents/skills/` copies.
+All bundled skills (`pi`, `audio-engineering`, `macos-disk-sweep`, and `git-identity-scrub`) work cleanly across full global install, zero-copy `skills.json` mounting, or per-workspace `.agents/skills/` copies.
 
 ### 1. Full Global Install (`~/.gemini/config/`)
 Copy (or symlink) the repo contents directly into your global Antigravity config directory:
