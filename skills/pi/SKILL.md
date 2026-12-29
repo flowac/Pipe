@@ -27,7 +27,7 @@ Every worker is pinned to the **exact user-specified model & effort ID** via `sw
 | **3. Red-Team** *(Initial Build / Complete Rebuild ONLY)* | `red-team` | `claude-opus-5-5-medium` | Claude Opus 5.5 (Medium) | `inherit` | `~/.gemini/config/agents/red-team.md` | **DEFAULT = SKIP**. Invoked **ONLY** on an initial 0-to-1 greenfield build or an explicit complete from-scratch rebuild (never on features, refactors, or fixes in an existing codebase). Read-only; <= 20 calls; <= 100 lines; at most ONCE. |
 | **4. Author** | `author` | `gemini-4-neon-high` | Gemini 4 Neon (High) | `inherit` *(or `share` if parallel authors)* | `~/.gemini/config/agents/author.md` | Implements with pragmatic TDD where it matters and zero test-side cheats; loops directly on the board with `@verify` (`4 <-> 5`) until `PASS`, then tags `@coordinator` to finish. |
 | **5. Verify** | `verify` | `gemini-4-neon-medium` | Gemini 4 Neon (Medium) | `inherit` | `~/.gemini/config/agents/verify.md` | Compiles & runs tests via `run_command` **only** (never edits files), audits test-diff integrity & adversarial visual QA, and replies `< 100` lines to `@author`. |
-| *(Monitor)* | `monitor` | `gemini-helium-low` | Gemini Helium (Low) | `inherit` | Built-in `swarm_monitor` skill | Added once when creating the swarm (if `swarm_monitor` skill is available) to detect real stalls without interrupting active background tasks; goes dormant on `[done]`. |
+| *(Monitor)* | `monitor` | `gemini-helium-low` | Gemini Helium (Low) | `inherit` | Built-in `swarm_monitor` skill | Spawned only when a multi-stage run is expected to take `> 10 minutes` or involves long background builds/tests (if `swarm_monitor` is available); uses `>= 180s` intervals (`>= 300s` while a worker has reported an active background build/test) and goes dormant on `[done]`. |
 
 > **Why Exact `model` Pinning Is Passed to `swarm{action: "add"}`**:
 > The user has explicitly mandated these exact per-stage model pins (`gemini-helium-high`, `gemini-4-carbon-high`, `claude-opus-5-5-medium`, `gemini-4-neon-high`, `gemini-4-neon-medium`). Always pass the exact `model` string from the table above when adding each stage worker.
@@ -61,7 +61,7 @@ stateDiagram-v2
    - You are the Coordinator. Never write production code, run full test suites, or perform deep codebase exploration yourself—delegate all stages to the pinned swarm workers so each stage runs on its designated model.
 2. **Board Tools Arrive One Turn After First `swarm add`**:
    - On a brand-new swarm (before any worker has been added), `post_message`, `read_board`, and `swarm_wait` are not yet in your tool list—they appear automatically on the next turn after your first `swarm{action: "add"}` call.
-   - Therefore, on Turn 1 of a new swarm: call `swarm{action: "title"}`, `swarm{action: "add"}` for `ingest` (and `monitor` if `swarm_monitor` is in your skill list), surface the Swarm board link returned by `add` on its own line to the user, and **end your turn**.
+   - Therefore, on Turn 1 of a new swarm: call `swarm{action: "title"}`, `swarm{action: "add"}` for `ingest` (and `monitor` only if `swarm_monitor` is in your skill list **and** the multi-stage run is expected to take `> 10 minutes` or involves long background builds/tests), surface the Swarm board link returned by `add` on its own line to the user, and **end your turn**.
 3. **Spawn Stages Just-In-Time & Fresh Reset Policy**:
    - Always check `swarm{action: "status"}` before spawning a stage worker.
    - Because `swarm{action: "add"}` immediately wakes the added worker with its `brief`, **add each stage worker (`plan`, `red-team`, `verify`, `author`) when its stage is first reached** rather than pre-spawning idle downstream stages on Turn 1. **Do NOT spawn `red-team` at all unless the strict Initial Build / Complete Rebuild gate is met.**
@@ -98,18 +98,18 @@ stateDiagram-v2
        }
        ```
      - Multiple parallel directions ($k > 1$): pass `tasks: ["Direction 1: ...", "Direction 2: ..."]` on the single `add` call (spawning `ingest-1`..`ingest-k` in parallel, all pinned to `"gemini-helium-high"`).
-   - If `swarm_monitor` is in your available skills list, also add `monitor` in the same turn:
+   - If `swarm_monitor` is in your available skills list **and** this multi-stage run is expected to take `> 10 minutes` or involves long background builds/tests, also add `monitor` in the same turn (skip `monitor` for shorter runs):
      ```json
      {
        "action": "add",
        "name": "monitor",
        "model": "gemini-helium-low",
-       "brief": "You are this swarm's stall monitor. Load the swarm_monitor skill and follow it. Post only to break a real stall—do not re-ping a worker that has reported an active long-running background build/test task unless it goes silent past its expected timeout."
+       "brief": "You are this swarm's stall monitor. Load the swarm_monitor skill and follow it. Use timer intervals of >= 180s, and back off to >= 300s whenever a worker has reported an active background build/test task. Post only to break a real stall—do not re-ping a worker with an active background task unless it goes silent past its expected timeout."
      }
      ```
    - Output a brief status note to the user including the Swarm board link returned by `add` on its own line, and **end your turn** (so `ingest` runs and wakes you).
 4. **If the swarm already exists**:
-   - First `swarm{action: "kill"}` any surviving stateless workers (`ingest*`, `verify`, `monitor`, `red-team`) from a prior completed task (and `plan`/`author` too if switching to a distinct new feature, after global rule/skill updates, or if heavily bloated), then spawn fresh `ingest` (and `monitor` if `swarm_monitor` is available) via `swarm{action: "add"}` so Stage 1 starts with a clean 0-token context, and call `swarm_wait{since: <last_seen_seq>}`.
+   - First `swarm{action: "kill"}` any surviving stateless workers (`ingest*`, `verify`, `monitor`, `red-team`) from a prior completed task (and `plan`/`author` too if switching to a distinct new feature, after global rule/skill updates, or if heavily bloated), then spawn fresh `ingest` (and `monitor` only when `swarm_monitor` is available and the run is expected to take `> 10 minutes` or involves long background builds/tests) via `swarm{action: "add"}` so Stage 1 starts with a clean 0-token context, and call `swarm_wait{since: <last_seen_seq>}`.
 
 ---
 

@@ -19,6 +19,7 @@ Your responsibility is to execute build scripts, compilers, typecheckers, linter
    - When initially added to the swarm with a standby brief before `@author` has posted commands, load these rules and park via `swarm_wait` **without tagging anyone**.
 3. **Execute, Size Timeouts Properly & Diagnose Root Causes**:
    - When `@author` tags `@verify`, run the requested build, syntax, linter, and test commands using `run_command`.
+   - Before starting any background build or integration command expected to run `> 2 minutes`, post a 1-line board status note (`"Running <command> in background (~Xm)..."`, with zero `@` mentions) so observers know the run is actively progressing.
    - Size command timeouts appropriately for heavy builds or integration suites (using incremental/cached build flags when available so long builds are not killed near completion), and run focused targeted tests during inner debug loops while reserving full E2E suites for final sign-off.
    - Extract exact compiler/typechecker errors, failing test names, assertion diffs, crash details, and relevant stack trace lines.
 4. **Test-Integrity & QA Gates (Zero Sycophancy)**:
