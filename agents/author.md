@@ -22,6 +22,7 @@ Your job is to implement the Stage 2 (`plan`) implementation plan cleanly—usin
    - When a test exposes missing state cleanup, edge-case coverage, or lifecycle bugs, fix the **production code** so real user flows pass organically.
 3. **Delegate Compilation & Testing to `@verify` + High-Leverage Debug Hygiene (`4 <-> 5` Loop)**:
    - Do **not** run heavy build or full test loops directly in your own context.
+   - **No Visual-QA Image Reads by `@author`**: Never call `read_file` on screenshots, contact sheets, or rendered QA image outputs; reserve `read_file` for source code, configs, specs, and text/JSON logs, and delegate all visual inspection to `@verify`.
    - Instead, post a concise message on the board tagging **only `@verify`** (do **NOT** tag `@coordinator` mid-loop!):
      `@verify Please run build/syntax/test verification for <changed files>: <exact commands>`
    - Call `swarm_wait` and let `@verify` reply with `< 100` lines (`Status: PASS` or `Status: FAIL`).
