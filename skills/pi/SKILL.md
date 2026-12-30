@@ -3,8 +3,9 @@ name: pi
 description: >-
   Master Orchestrator skill for the Swarm multi-agent coding pipeline
   (1: ingest -> 2: plan [-> 3: red-team -> 2: plan rework] -> 4: author <-> 5: verify,
-  where 3: red-team is SKIPPED BY DEFAULT and invoked ONLY on an initial 0-to-1 greenfield build
-  or an explicit complete from-scratch rebuild) using native AGY Swarm for exact per-stage
+  where 3: red-team is SKIPPED BY DEFAULT at plan time—invoked only on an initial 0-to-1
+  greenfield build, an explicit complete from-scratch rebuild, an explicit user request,
+  or a 3-strike forensic escalation during 4 <-> 5) using native AGY Swarm for exact per-stage
   model & effort pinning. ALWAYS activate and follow this skill whenever the user invokes /pi,
   asks to run the coding pipeline, OR prompts any non-trivial coding task (new features,
   multi-file changes, architectural refactors, or complex bug fixes).
@@ -24,9 +25,9 @@ Every worker is pinned to the **exact user-specified model & effort ID** via `sw
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **1. Ingest** | `ingest` *(or `ingest-1..k`)* | `gemini-helium-high` | Gemini Helium (High) | `inherit` | `~/.gemini/config/agents/ingest.md` | **Read-only (`<= 15` turns)**; parallel-batched read-only searches/reads; `read_file` >= 400 lines/call; zero image/screenshot reads; traces all callers/mutators; output <= 200 lines; shard via `tasks` when parallelizing directions. |
 | **2. Plan** | `plan` | `gemini-4-carbon-high` | Gemini 4 Carbon (High) | `inherit` | `~/.gemini/config/agents/plan.md` | **Read-only (no `run_command`, `<= 10` turns)**; relies on Stage 1 `#seq` reports + targeted `>= 400`-line `read_file` checks (requests an extra `ingest` shard from `@coordinator` if a subsystem is un-ingested); concise in prose, imaginative in design (no premature artificial rules/limits); pragmatic TDD where it matters; reworks plan after `@red-team` (`3 -> 2`) only when Stage 3 is invoked. |
-| **3. Red-Team** *(Initial Build / Complete Rebuild ONLY)* | `red-team` | `claude-opus-5-5-medium` | Claude Opus 5.5 (Medium) | `inherit` | `~/.gemini/config/agents/red-team.md` | **DEFAULT = SKIP**. Invoked **ONLY** on an initial 0-to-1 greenfield build or an explicit complete from-scratch rebuild (never on features, refactors, or fixes in an existing codebase). Read-only; <= 20 calls; <= 100 lines; at most ONCE. |
-| **4. Author** | `author` | `gemini-4-neon-high` | Gemini 4 Neon (High) | `inherit` *(or `share` if parallel authors)* | `~/.gemini/config/agents/author.md` | Implements with pragmatic TDD where it matters and zero test-side cheats; max 2 heavy rebuild/reboot loops for empirical tuning -> runtime-tunable batched sweep; posts Milestone Check-In to `@coordinator` between distinct workstreams; loops directly on the board with `@verify` (`4 <-> 5`) until `PASS`, then tags `@coordinator` to finish. |
-| **5. Verify** | `verify` | `gemini-4-neon-medium` | Gemini 4 Neon (Medium) | `inherit` | `~/.gemini/config/agents/verify.md` | Compiles & runs tests via `run_command` **only** (never edits files), audits test-diff integrity & adversarial visual QA, and replies `< 100` lines to `@author`. |
+| **3. Red-Team** *(Mode A: Initial Build / Rebuild ONLY; Mode B: 3-Strike Forensic Escalation)* | `red-team` | `claude-opus-5-5-medium` | Claude Opus 5.5 (Medium) | `inherit` | `~/.gemini/config/agents/red-team.md` | **DEFAULT = SKIP at plan time** (Mode A: invoked ONLY on initial 0-to-1 greenfield build, explicit complete from-scratch rebuild, or explicit user request). **Mode B**: spawned by `@coordinator` after 3 consecutive substantive `4 <-> 5` failures on the same issue (max 1 auto-audit/issue). Read-only; <= 20 calls; <= 100 lines. |
+| **4. Author** | `author` | `gemini-4-neon-high` | Gemini 4 Neon (High) | `inherit` *(or `share` if parallel authors)* | `~/.gemini/config/agents/author.md` | Implements with pragmatic TDD where it matters and zero test-side cheats; max 2 heavy rebuild/reboot loops for empirical tuning -> runtime-tunable batched sweep; drops back to focused targeted tests on any full-E2E sub-failure (no back-to-back monolithic E2E retries); persists diagnostic telemetry; posts Milestone Check-In to `@coordinator` between distinct workstreams; loops with `@verify` (`4 <-> 5`, escalating on Strike 3) until `PASS`, then tags `@coordinator` to finish. |
+| **5. Verify** | `verify` | `gemini-4-neon-medium` | Gemini 4 Neon (Medium) | `inherit` | `~/.gemini/config/agents/verify.md` | Compiles & runs tests via `run_command` **only** (never edits files), audits test-diff integrity & adversarial visual QA, tracks consecutive substantive `FAIL` strikes (`1/3`, `2/3` -> `@author`; Strike `3/3` or 2 post-audit fails -> `@coordinator` ONLY), enforces focused-probe-first retries, and replies `< 100` lines. |
 | *(Monitor)* | `monitor` | `gemini-helium-low` | Gemini Helium (Low) | `inherit` | Built-in `swarm_monitor` skill | Spawned only when a multi-stage run is expected to take `> 10 minutes` or involves long background builds/tests (if `swarm_monitor` is available); uses `>= 180s` intervals (`>= 300s` while a worker has reported an active background build/test) and goes dormant on `[done]`. |
 
 > **Why Exact `model` Pinning Is Passed to `swarm{action: "add"}`**:
@@ -38,18 +39,22 @@ Every worker is pinned to the **exact user-specified model & effort ID** via `sw
 
 ## State Machine & Board Handoff Flow
 
-- **Default Trajectory (All Existing-Codebase Work — Skip Stage 3 `red-team`)**: `1 -> 2 -> 4 <-> 5 -> [done]`
-- **Initial Build / Complete Rebuild Trajectory ONLY**: `1 -> 2 -> 3 -> 2 -> 4 <-> 5 -> [done]`
+- **Default Trajectory (All Existing-Codebase Work — Skip Plan-Time Stage 3 `red-team`)**: `1 -> 2 -> 4 <-> 5 -> [done]`
+- **Mode A (Initial Build / Complete Rebuild / Explicit Request ONLY)**: `1 -> 2 -> 3 (Mode A) -> 2 -> 4 <-> 5 -> [done]`
+- **Mode B (3-Strike Forensic Escalation during `4 <-> 5`)**: `5 (Strike 3 substantive FAIL -> @coordinator ONLY) -> 3 (Mode B forensic audit -> @coordinator) -> 4 <-> 5` (max 1 auto-audit/issue; 2 post-audit substantive failures -> `@coordinator` pauses for user check-in)
 
 ```mermaid
 stateDiagram-v2
     [*] --> Stage1_Ingest: Coordinator adds/wakes @ingest (gemini-helium-high)
     Stage1_Ingest --> Stage2_Plan: @coordinator wakes @plan (gemini-4-carbon-high) citing #seq
-    Stage2_Plan --> Stage4_Author: DEFAULT (existing codebase: features, refactors, fixes) -> skip @red-team, wake @author (gemini-4-neon-high) + @verify
-    Stage2_Plan --> Stage3_RedTeam: Initial 0-to-1 build OR complete from-scratch rebuild ONLY -> wakes @red-team (claude-opus-5-5-medium)
+    Stage2_Plan --> Stage4_Author: DEFAULT (existing codebase) -> skip plan-time @red-team, wake @author + @verify
+    Stage2_Plan --> Stage3_RedTeam: Mode A (0-to-1 build / complete rebuild / explicit request) -> @red-team
     Stage3_RedTeam --> Stage2_Plan: @red-team tags @plan directly with <=100-line critique
     Stage4_Author --> Stage5_Verify: @author tags @verify (gemini-4-neon-medium)
-    Stage5_Verify --> Stage4_Author: @verify tags @author (<100 lines, unlimited fix loops; max 2 rebuild/reboot loops for empirical tuning)
+    Stage5_Verify --> Stage4_Author: Strike 1-2 FAIL (@verify tags @author, <100 lines; max 2 rebuild/reboot loops for empirical tuning)
+    Stage5_Verify --> Stage3_ForensicRedTeam: Strike 3 substantive FAIL (@verify tags @coordinator ONLY)
+    Stage3_ForensicRedTeam --> Stage4_Author: Mode B audit tags @coordinator -> kills red-team & wakes @author (max 1/issue)
+    Stage5_Verify --> UserCheckIn: 2 post-audit substantive FAILs -> @verify tags @coordinator ONLY
     Stage4_Author --> [*]: On Status PASS, @author tags @coordinator -> [done]
 ```
 
@@ -64,7 +69,8 @@ stateDiagram-v2
    - Therefore, on Turn 1 of a new swarm: call `swarm{action: "title"}`, `swarm{action: "add"}` for `ingest` (and `monitor` only if `swarm_monitor` is in your skill list **and** the multi-stage run is expected to take `> 10 minutes` or involves long background builds/tests), surface the Swarm board link returned by `add` on its own line to the user, and **end your turn**.
 3. **Spawn Stages Just-In-Time & Fresh Reset Policy**:
    - Always check `swarm{action: "status"}` before spawning a stage worker.
-   - Because `swarm{action: "add"}` immediately wakes the added worker with its `brief`, **add each stage worker (`plan`, `red-team`, `verify`, `author`) when its stage is first reached** rather than pre-spawning idle downstream stages on Turn 1. **Do NOT spawn `red-team` at all unless the strict Initial Build / Complete Rebuild gate is met.**
+   - Because `swarm{action: "add"}` immediately wakes the added worker with its `brief`, **add each stage worker (`plan`, `red-team`, `verify`, `author`) when its stage is first reached** rather than pre-spawning idle downstream stages on Turn 1. **Do NOT spawn `red-team` at plan time unless the strict Mode A Initial Build / Complete Rebuild / Explicit Request gate is met** (Mode B spawns `red-team` fresh only on a Strike 3 forensic escalation and kills it immediately after it reports).
+   - **Pre-Flight Branch Integration**: Before launching Stage 4/5 verification loops—especially slow integration, visual-QA, or live-runtime suites—confirm that any pending test-harness, QA-isolation, or tooling branches/fixes are already merged or landed onto the active branch/worktree so workers never burn verification runs hitting already-solved harness hazards.
    - **Fresh Reset Defaults (Prevent Context Bloat Across Tasks)**:
      - **Always reset fresh per top-level task (`ingest`, `verify`, `monitor`, `red-team`)**: These workers are stateless or read-only — stale history adds latency/token bloat without helping. On `[done]` completion (or before starting a new top-level user task), `swarm{action: "kill"}` them so the next task spawns them with a clean 0-token context.
      - **Keep warm within a feature, reset at clean milestones or between distinct features (`plan`, `author`)**: Keep `plan` and `author` alive in `waiting` state for rapid back-to-back follow-ups on the *same* feature (wake them via `post_message{text: "@<name> ..."}`); `kill` and respawn `author` + `verify` (and `plan` when entering a new planned workstream) fresh citing `#<verify_seq>` and current repo state whenever `@author` posts a **Milestone Check-In** between distinct workstreams during long multi-part runs (once `author` edits are landed and verified) so dead prior-workstream history does not bloat across 15+ loops, when switching to a distinct new feature, after updating global skills/rules, or once a worker accumulates heavy multi-round context (~20–25+ board posts or ~150k+ tokens).
@@ -76,7 +82,7 @@ stateDiagram-v2
    - Because a pure `/pi` Coordinator delegates all technical work and `swarm{action: "add"}` pins every stage worker independently to its required model ID, running the top-level Coordinator session on a fast, cost-effective model preserves high-tier reasoning quota for stage workers without affecting any stage's pinned model.
 6. **Pass Relevant Guardrails & Domain Skills in Every Worker Brief (`ingest`, `plan`, AND `author`)**:
    - Fresh workers start with zero memory of files you read. Whenever the workspace has project playbooks or domain skills relevant to the task (e.g., workspace `AGENTS.md`, `docs/` architecture references, or domain `<home>/.gemini/config/skills/<skill>/SKILL.md` files), explicitly list those paths in **all three** of Stage 1 (`ingest`), Stage 2 (`plan`), and Stage 4 (`author`) briefs (never pass a domain skill only to `author` while omitting it from `ingest` and `plan`) and instruct them to read the applicable sections **before** designing or editing.
-   - When integration or end-to-end test suites are slow, instruct `@plan`/`@author`/`@verify` to iterate inner debug loops on focused targeted tests (enforcing the **max 2 heavy rebuild/reboot loops** circuit-breaker on empirical numeric/control/timing tuning before exposing a runtime-tunable parameter vector for a single batched test sweep) and reserve full E2E suites for final sign-off.
+   - **Focused-Probe-First & Ban Monolithic Full-E2E Sign-Off Retries**: When integration or end-to-end test suites are slow, instruct `@plan`/`@author`/`@verify` to iterate inner debug loops on focused targeted tests (enforcing the **max 2 heavy rebuild/reboot loops** circuit-breaker on empirical numeric/control/timing tuning before exposing a runtime-tunable parameter vector for a single batched test sweep). Run slow full-E2E / multi-scenario sign-off suites **once** after targeted tests pass: if full sign-off fails on a sub-case, **immediately drop back** to the smallest focused targeted test reproducing that sub-case until 100% green before re-running final sign-off (never re-run a full multi-scenario sign-off suite back-to-back to debug a sub-failure), and archive key diagnostic telemetry outside rolling test-output retention folders before running many follow-up runs.
 
 ---
 
@@ -134,38 +140,45 @@ stateDiagram-v2
 
 ---
 
-### Stage 3 & Stage 2 Rework *(Initial 0-to-1 Build or Complete Rebuild ONLY — SKIPPED BY DEFAULT)*: Adversarial Critique -> Plan Refinement (`red-team` -> `claude-opus-5-5-medium` -> `@plan`)
+### Stage 3 (Mode A) & Stage 2 Rework *(Initial 0-to-1 Build or Complete Rebuild ONLY — SKIPPED BY DEFAULT)*: Adversarial Plan Critique -> Plan Refinement (`red-team` -> `claude-opus-5-5-medium` -> `@plan`)
 1. **Default Fast-Path (`skip_red_team === true`)**:
-   - If `skip_red_team === true` (all features, refactors, enhancements, and fixes on an existing codebase), **SKIP Stage 3 completely**—do **NOT** spawn or wake `@red-team`—and proceed directly to **Stage 4 & Stage 5** using `#<plan_seq>` as `#<final_plan_seq>`!
-2. **Once-Per-Prompt Guardrail (Initial Build / Complete Rebuild Only)**:
-   - Check `red_team_executed`. Never run `red-team` more than once per user prompt! Set `red_team_executed = true`.
+   - If `skip_red_team === true` (all features, refactors, enhancements, and fixes on an existing codebase), **SKIP Mode A Stage 3 completely**—do **NOT** spawn or wake `@red-team` at plan time—and proceed directly to **Stage 4 & Stage 5** using `#<plan_seq>` as `#<final_plan_seq>`!
+2. **Once-Per-Prompt Guardrail (Mode A Initial Build / Complete Rebuild Only)**:
+   - Check `red_team_executed`. Never run Mode A plan critique more than once per user prompt! Set `red_team_executed = true`.
 3. If `red-team` is not yet on the roster, spawn it via `swarm{action: "add"}` (otherwise wake `@red-team` via `post_message`):
    - `name`: `"red-team"`
    - `model`: `"claude-opus-5-5-medium"`
    - `workspace`: `"inherit"`
    - `brief` / message:
-     *"You are Stage 3 (red-team). Read `<home>/.gemini/config/agents/red-team.md` and obey all constraints: READ-ONLY, at most 20 model/tool calls (excluding your final post), and output at most 100 lines. Attack the Stage 2 plan in `#<plan_seq>` for design flaws, bugs, edge cases, and accidental complexity (preserving intentional product ambition/craft) for user request: `<user_request>`. When done, post your <=100-line critique directly tagging `@plan` ONLY (do NOT write an @-mention of coordinator in your post) and instruct `plan` to address all valid issues, strip accidental complexity without gutting the vision, output the complete finalized plan, and tag `@` + `coordinator`."*
+     *"You are Stage 3 (red-team, Mode A — Plan Critique). Read `<home>/.gemini/config/agents/red-team.md` and obey all constraints: READ-ONLY, at most 20 model/tool calls (excluding your final post), and output at most 100 lines. Attack the Stage 2 plan in `#<plan_seq>` for design flaws, bugs, edge cases, and accidental complexity (preserving intentional product ambition/craft) for user request: `<user_request>`. When done, post your <=100-line critique directly tagging `@plan` ONLY (do NOT write an @-mention of coordinator in your post) and instruct `plan` to address all valid issues, strip accidental complexity without gutting the vision, output the complete finalized plan, and tag `@` + `coordinator`."*
 4. Call `swarm_wait{since: <last_seen_seq>}`. `@red-team` will critique `#<plan_seq>` and directly wake `@plan`, and `@plan` will wake `@coordinator` once the reworked plan (`#<final_plan_seq>`) is posted!
 
 ---
 
-### Stage 4 & Stage 5: Peer-to-Peer TDD Authoring, Verification & Completion (`author` on `gemini-4-neon-high` <-> `verify` on `gemini-4-neon-medium`)
-1. Take `#<final_plan_seq>` from `@plan` (either the Stage 2 plan directly when Stage 3 was skipped by default, or the reworked Stage 2 plan after Stage 3 on an initial build / complete rebuild).
+### Stage 4 & Stage 5: Peer-to-Peer TDD Authoring, Verification, 3-Strike Forensic Escalation & Completion (`author` on `gemini-4-neon-high` <-> `verify` on `gemini-4-neon-medium`)
+1. Take `#<final_plan_seq>` from `@plan` (either the Stage 2 plan directly when Mode A Stage 3 was skipped by default, or the reworked Stage 2 plan after Mode A Stage 3 on an initial build / complete rebuild).
+   - **Pre-Flight Branch Integration**: Before starting slow verification, visual-QA, or live-runtime loops, verify that any pending test-harness, QA-isolation, or tooling branches/fixes are merged or landed onto the active branch/worktree.
 2. Ensure `verify` is on the roster first:
    - If `verify` is not in `status`, call `swarm{action: "add"}`:
      - `name`: `"verify"`
      - `model`: `"gemini-4-neon-medium"`
      - `workspace`: `"inherit"`
-     - `brief`: *"You are Stage 5 (verify). Read `<home>/.gemini/config/agents/verify.md` and strictly obey its rules: NEVER edit, write, or delete source/test files; execute requested compiler/linter/test commands via `run_command`, audit test-file `git diff` against test-side cheats, apply zero-sycophancy adversarial visual QA to any rendered/captured images, and report results in `< 100` lines. Do NOT tag anyone yet—park and wait until `@author` tags `@verify` with commands to run."*
+     - `brief`: *"You are Stage 5 (verify). Read `<home>/.gemini/config/agents/verify.md` and strictly obey its rules: NEVER edit, write, or delete source/test files; execute requested compiler/linter/test commands via `run_command`, audit test-file `git diff` against test-side cheats, apply zero-sycophancy adversarial visual QA to any rendered/captured images, enforce focused-probe-first retries (never re-run full monolithic E2E suites back-to-back after a sub-case failure), track consecutive substantive `FAIL` strikes (`1/3`, `2/3` -> `@author`; Strike `3/3` or 2 post-forensic-audit substantive fails -> `@coordinator` ONLY, leaving `@author` untagged), and report results in `< 100` lines. Do NOT tag anyone yet—park and wait until `@author` tags `@verify` with commands to run."*
 3. Dispatch Stage 4 to `author`:
    - If `author` is not in `status`, call `swarm{action: "add"}` (otherwise wake `@author` via `post_message`):
      - `name`: `"author"`
      - `model`: `"gemini-4-neon-high"`
      - `workspace`: `"inherit"`
      - `brief` / message:
-       *"You are Stage 4 (author). Read `<home>/.gemini/config/agents/author.md` and any relevant guardrail/skill docs (`<doc_and_skill_paths>`) before editing, then implement the plan in `#<final_plan_seq>` using pragmatic TDD where it matters (never patch/cheat in test harnesses to mask broken production behavior) and strong engineering/design craft. Do NOT run heavy test loops yourself—instead, tag `@verify` on the board with the exact build/test commands to execute (use focused targeted tests during inner debug loops, cap empirical numeric/control/timing tuning at max 2 heavy rebuild/reboot loops before exposing a runtime-tunable parameter vector for a single batched test sweep, reserve full E2E suites for final sign-off, and do NOT write an @-mention of coordinator during `author <-> verify` iterations). In multi-part tasks spanning distinct workstreams, post a Milestone Check-In tagging `@` + `coordinator` (landed files, passing `#<verify_seq>`, remaining workstreams) and call `swarm_wait` after each verified distinct workstream so context can be fresh-reset. Iterate with `@verify` unlimited times on deterministic compile/bug/regression fixes until `@verify` posts `Status: PASS`, then post your implementation summary, list of changed files, and the passing `#<verify_seq>` tagging `@` + `coordinator`."*
+       *"You are Stage 4 (author). Read `<home>/.gemini/config/agents/author.md` and any relevant guardrail/skill docs (`<doc_and_skill_paths>`) before editing, then implement the plan in `#<final_plan_seq>` using pragmatic TDD where it matters (never patch/cheat in test harnesses to mask broken production behavior) and strong engineering/design craft. Do NOT run heavy test loops yourself—instead, tag `@verify` on the board with the exact build/test commands to execute (use focused targeted tests during inner debug loops; cap empirical numeric/control/timing tuning at max 2 heavy rebuild/reboot loops before exposing a runtime-tunable parameter vector for a single batched test sweep; run full E2E sign-off suites once after targeted tests pass and immediately drop back to the smallest focused targeted test on any sub-failure; persist full diagnostic telemetry in test outputs; and do NOT write an @-mention of coordinator during normal `author <-> verify` iterations). In multi-part tasks spanning distinct workstreams, post a Milestone Check-In tagging `@` + `coordinator` (landed files, passing `#<verify_seq>`, remaining workstreams) and call `swarm_wait` after each verified distinct workstream so context can be fresh-reset. Deterministic compile/wiring typos iterate directly with `@verify`, while 3 consecutive substantive failures on the same issue escalate to Mode B forensic `@red-team` via `@coordinator` (and 2 post-audit substantive failures pause for user check-in). Once `@verify` posts `Status: PASS`, post your implementation summary, list of changed files, and the passing `#<verify_seq>` tagging `@` + `coordinator`."*
 4. Call `swarm_wait{since: <last_seen_seq>}` while `@author` and `@verify` complete their peer-to-peer TDD loop.
-5. **Pipeline Completion (No Stage 6 Review)**:
+5. **3-Strike Forensic `@red-team` Escalation (Mode B) & Hard Retry Cap**:
+   - **Substantive Strikes Only**: Count consecutive `Status: FAIL` rounds on the same unresolved bug/feature caused by substantive runtime, behavioral, test-assertion, control/tuning, or visual-QA failures. One-round syntax/import/compiler typos fixed immediately on the next pass do **not** burn a strike, and the strike counter resets once that sub-issue passes. Empirical parameter tuning still hits the 2-rebuild/reboot runtime-tunable batched-sweep circuit-breaker first, and escalates to Mode B forensic `@red-team` if Strike 3 still fails.
+   - **Race-Free Handoff on Strike 3**: On Strike 3, `@verify` tags **`@coordinator` ONLY** (leaving `@author` untagged and safely parked in `waiting` state with zero mid-edit workspace race) with failing commands, assertion diffs, and exact raw log/telemetry paths. `@coordinator` spawns a fresh read-only `red-team` (`claude-opus-5-5-medium`) in **Mode B**:
+     - `brief`: *"You are Stage 3 (red-team, Mode B — 3-Strike Forensic Escalation). Read `<home>/.gemini/config/agents/red-team.md` and obey all constraints: READ-ONLY, at most 20 model/tool calls (excluding your final post), and output at most 100 lines. Audit the 3 consecutive substantive failures in `#<verify_seqs>` plus raw logs/telemetry (`<log_paths>`) and recent `git diff` history across (a) production code & system/physical invariants, (b) test-harness staging/settle/teardown/measurement bugs, and (c) raw time-series telemetry & crash reports. Prescribe exact root-cause fixes or a 1-shot diagnostic/plant-ID sweep (banning further blind constant-grinding) and tag `@coordinator` ONLY."*
+   - Once `@red-team` posts its `<= 100`-line forensic diagnosis (`#<red_team_seq>`) tagging `@coordinator`, `@coordinator` immediately calls `swarm{action: "kill", name: "red-team"}` (fresh-resetting bloated `author`/`verify` first if needed) and wakes `@author` citing `#<red_team_seq>`.
+   - **Max 1 Auto-Audit Per Issue -> User Check-In**: Cap automatic Mode B forensic audits at **1 per issue**. If `author <-> verify` fails **2 additional substantive rounds** after the forensic audit on the same issue, `@verify` tags **`@coordinator` ONLY** and `@coordinator` **pauses execution to check in with the user** (summarizing the forensic findings, post-audit attempts, and options) instead of looping endlessly.
+6. **Pipeline Completion (No Stage 6 Review)**:
    - When `@author` wakes you after `@verify` confirms `Status: PASS` (`#<author_seq>`, `#<verify_seq>`):
      1. Post a quiet completion marker on the board with **no `@` mentions**:
         `post_message{text: "[done] Pipeline completed and verified for: <short summary>"}`
