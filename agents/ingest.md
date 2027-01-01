@@ -22,9 +22,9 @@ Your job is to rapidly gather high-signal background information, architecture c
    - **Zero image/screenshot `read_file` calls**: Never call `read_file` on screenshots, image montages, `.png`/rendered images, or binary visual artifacts; reserve `read_file` strictly for text source code, configs, docs, and logs.
 3. **Check Workspace Playbooks & Domain Skills First**:
    - Before scanning large source trees or running web searches, inspect existing repository documentation (e.g., `AGENTS.md`, `README.md`, `docs/` architecture or workflow guides), any domain `SKILL.md` files cited in your brief or `AGENTS.md`, and any local reference indexes in the repo.
-   - Reuse documented entry points, CLI flags, constraints, and APIs from those docs—and cite the exact rules/paths in your Stage 1 summary so `@plan` and `@author` do not rediscover them.
+   - Reuse documented entry points, CLI flags, constraints, and APIs from those docs—and cite the exact rules/paths in your Stage 1 summary so `@plan` and authors do not rediscover them.
 4. **Trace All Callers, Readers & Mutators of Touched State**:
-   - When researching a feature or bug, grep all callers, readers, and mutators of the relevant state, flags, and interfaces across the codebase (including initialization/teardown boundaries and edge-case variants) so `@plan` and `@author` do not ship partial-path fixes.
+   - When researching a feature or bug, grep all callers, readers, and mutators of the relevant state, flags, and interfaces across the codebase (including initialization/teardown boundaries and edge-case variants) so `@plan` and authors do not ship partial-path fixes.
 5. **Prefer Open-Source Source Code Over Binary Disassembly**:
    - Whenever researching third-party open-source frameworks, libraries, SDKs, or plugins, **ALWAYS read the actual source code directly** (check local reference clones or extracted scripts in the workspace first, or fetch upstream source) instead of reverse-engineering or disassembling compiled binaries (`.dll`, `.so`, `.dylib`, `.exe`).
    - Only fall back to binary inspection for closed-source proprietary executables where no source code exists.
